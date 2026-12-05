@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b5d3b">
+<title>Placar do Truco</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at 50% 0%, #137a4f, #0b5d3b 60%, #073d27);
+    color: #fff; display: flex; flex-direction: column; min-height: 100dvh;
+    user-select: none;
+  }
+  header { text-align: center; padding: 10px 8px 0; }
+  header h1 { margin: 0; font-size: 1.2rem; letter-spacing: .08em; text-transform: uppercase; opacity: .85; }
+  #status { font-size: .75rem; opacity: .7; height: 1em; }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; }
+  .time {
+    background: rgba(0,0,0,.22); border-radius: 18px; padding: 12px 10px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    border: 2px solid transparent; transition: border-color .2s, background .2s;
+  }
+  .time.onze { border-color: #ffcc33; }
+  .time.venceu { border-color: #ffcc33; background: rgba(255,204,51,.25); }
+  .nome {
+    font-size: 1.15rem; font-weight: 700; background: none; border: none; color: #fff;
+    text-align: center; width: 100%; padding: 4px; border-bottom: 1px dashed rgba(255,255,255,.35);
+  }
+  .pontos { font-size: 5.5rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .tentos { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; width: 100%; max-width: 180px; }
+  .tento { aspect-ratio: 1; border-radius: 50%; background: rgba(255,255,255,.15); }
+  .tento.on { background: #ffcc33; }
+  .vitorias { font-size: .85rem; opacity: .85; }
+  .tag { font-size: .75rem; font-weight: 700; color: #ffcc33; height: 1em; }
+  .botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; margin-top: auto; }
+  button {
+    font: inherit; font-weight: 700; border: none; border-radius: 12px; padding: 14px 0;
+    background: #fff; color: #0b5d3b; font-size: 1.1rem; cursor: pointer;
+    box-shadow: 0 3px 0 rgba(0,0,0,.25);
+  }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.25); }
+  button.mais1 { grid-column: span 2; font-size: 1.6rem; padding: 18px 0; }
+  button.menos { background: rgba(255,255,255,.2); color: #fff; }
+  footer { display: flex; gap: 8px; padding: 0 10px 10px; }
+  footer button { flex: 1; font-size: .9rem; padding: 12px 0; background: rgba(0,0,0,.3); color: #fff; }
+  #historico {
+    margin: 0 10px 12px; padding: 8px 12px; background: rgba(0,0,0,.18); border-radius: 12px;
+    font-size: .8rem; max-height: 110px; overflow-y: auto; list-style: none;
+  }
+  #historico li { padding: 2px 0; opacity: .85; }
+  #historico li:first-child { opacity: 1; font-weight: 700; }
+  #banner {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.7); flex-direction: column; gap: 18px; text-align: center; padding: 20px;
+  }
+  #banner.show { display: flex; }
+  #banner h2 { font-size: 2.2rem; margin: 0; color: #ffcc33; }
+  #banner button { padding: 16px 28px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🃏 Placar do Truco</h1>
+  <div id="status"></div>
+</header>
+
+<main>
+  <section class="time" id="t0"></section>
+  <section class="time" id="t1"></section>
+</main>
+
+<footer>
+  <button onclick="enviar({tipo:'desfazer'})">↩ Desfazer</button>
+  <button onclick="if(confirm('Começar nova partida? (mantém as vitórias)')) enviar({tipo:'nova_partida'})">Nova partida</button>
+  <button onclick="if(confirm('Zerar tudo, inclusive vitórias?')) enviar({tipo:'zerar_tudo'})">Zerar</button>
+</footer>
+<ul id="historico"></ul>
+
+<div id="banner">
+  <h2 id="bannerTxt"></h2>
+  <button onclick="enviar({tipo:'nova_partida'})">Nova partida</button>
+  <button class="menos" onclick="enviar({tipo:'desfazer'})">↩ Desfazer último ponto</button>
+</div>
+
+<script>
+const ALVO = 12;
+const STORAGE_KEY = 'placar_truco_estado_v1';
+let editando = false;
+let desfazerPilha = [];
+
+function estadoInicial() {
+  return {
+    times: [
+      { nome: 'Nós', pontos: 0, vitorias: 0 },
+      { nome: 'Eles', pontos: 0, vitorias: 0 }
+    ],
+    vencedor: null,
+    historico: []
+  };
+}
+
+let estado = (() => {
+  try {
+    const salvo = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (salvo && Array.isArray(salvo.times) && salvo.times.length === 2) return salvo;
+  } catch (e) {}
+  return estadoInicial();
+})();
+
+function salvar() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(estado));
+  } catch (e) {}
+}
+
+function snapshot() {
+  return JSON.parse(JSON.stringify({
+    times: estado.times,
+    vencedor: estado.vencedor,
+    historico: estado.historico
+  }));
+}
+
+function aplicar(acao) {
+  const { tipo, time: t } = acao;
+
+  if (tipo !== 'desfazer') {
+    desfazerPilha.push(snapshot());
+    if (desfazerPilha.length > 50) desfazerPilha.shift();
+  }
+
+  if (tipo === 'pontos' && (t === 0 || t === 1)) {
+    if (estado.vencedor !== null) {
+      desfazerPilha.pop();
+      return;
+    }
+    const valor = parseInt(acao.valor ?? 1, 10);
+    const time = estado.times[t];
+    time.pontos = Math.max(0, Math.min(ALVO, time.pontos + valor));
+    const sinal = valor > 0 ? '+' : '';
+    estado.historico.unshift(`${time.nome} ${sinal}${valor}`);
+    if (time.pontos >= ALVO) {
+      estado.vencedor = t;
+      time.vitorias += 1;
+      estado.historico.unshift(`🏆 ${time.nome} venceu a partida!`);
+    }
+  } else if (tipo === 'nova_partida') {
+    estado.times.forEach(time => { time.pontos = 0; });
+    estado.vencedor = null;
+    estado.historico.unshift('— Nova partida —');
+  } else if (tipo === 'zerar_tudo') {
+    estado.times.forEach(time => {
+      time.pontos = 0;
+      time.vitorias = 0;
+    });
+    estado.vencedor = null;
+    estado.historico = ['— Placar zerado —'];
+  } else if (tipo === 'nome' && (t === 0 || t === 1)) {
+    const nome = String(acao.nome || '').trim().slice(0, 20);
+    if (nome) estado.times[t].nome = nome;
+  } else if (tipo === 'desfazer') {
+    if (!desfazerPilha.length) return;
+    Object.assign(estado, desfazerPilha.pop());
+  } else {
+    desfazerPilha.pop();
+    return;
+  }
+
+  estado.historico = estado.historico.slice(0, 15);
+  salvar();
+}
+
+function montar(i) {
+  const el = document.getElementById('t' + i);
+  el.innerHTML = `
+    <input class="nome" maxlength="20" aria-label="Nome do time">
+    <div class="tag"></div>
+    <div class="pontos">0</div>
+    <div class="tentos">${'<div class="tento"></div>'.repeat(ALVO)}</div>
+    <div class="vitorias"></div>
+    <div class="botoes">
+      <button class="mais1" data-v="1">+1</button>
+      <button data-v="3">Truco +3</button>
+      <button data-v="6">Seis +6</button>
+      <button data-v="9">Nove +9</button>
+      <button data-v="12">Doze +12</button>
+      <button class="menos" data-v="-1" style="grid-column: span 2">−1</button>
+    </div>`;
+  el.querySelectorAll('button[data-v]').forEach(b =>
+    b.onclick = () => enviar({ tipo: 'pontos', time: i, valor: +b.dataset.v }));
+  const nome = el.querySelector('.nome');
+  nome.onfocus = () => editando = true;
+  nome.onblur = () => { editando = false; enviar({ tipo: 'nome', time: i, nome: nome.value }); };
+  nome.onkeydown = e => { if (e.key === 'Enter') nome.blur(); };
+}
+montar(0); montar(1);
+
+function render(s) {
+  const onzeAmbos = s.times[0].pontos === 11 && s.times[1].pontos === 11;
+  s.times.forEach((t, i) => {
+    const el = document.getElementById('t' + i);
+    if (!editando || document.activeElement !== el.querySelector('.nome'))
+      el.querySelector('.nome').value = t.nome;
+    el.querySelector('.pontos').textContent = t.pontos;
+    el.querySelectorAll('.tento').forEach((d, k) => d.classList.toggle('on', k < t.pontos));
+    el.querySelector('.vitorias').textContent = `Partidas ganhas: ${t.vitorias}`;
+    const onze = t.pontos === 11;
+    el.classList.toggle('onze', onze);
+    el.classList.toggle('venceu', s.vencedor === i);
+    el.querySelector('.tag').textContent =
+      onzeAmbos ? 'MÃO DE FERRO' : onze ? 'MÃO DE ONZE' : '';
+  });
+  document.getElementById('historico').innerHTML =
+    s.historico.map(h => `<li>${h.replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</li>`).join('');
+  const banner = document.getElementById('banner');
+  if (s.vencedor !== null) {
+    document.getElementById('bannerTxt').textContent = `🏆 ${s.times[s.vencedor].nome} venceu!`;
+    banner.classList.add('show');
+  } else {
+    banner.classList.remove('show');
+  }
+}
+
+function enviar(acao) {
+  if (navigator.vibrate) navigator.vibrate(30);
+  aplicar(acao);
+  render(estado);
+}
+
+render(estado);
+</script>
+</body>
+</html>
